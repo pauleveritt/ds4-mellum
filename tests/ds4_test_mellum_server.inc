@@ -348,7 +348,7 @@ static void test_mellum_server_stream(void) {
     tool_calls calls = {0};
     TEST_ASSERT(parse_generated_message_ex_for_syntax(SERVER_MODEL_SYNTAX_HERMES, raw, true, &content, &reasoning, &calls));
     TEST_ASSERT(openai_sse_stream_update(sv[0], NULL, &r, "chatcmpl_test", &st, raw, strlen(raw), false));
-    TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_test", &st, raw, strlen(raw), &calls, "tool_calls", 10, 8));
+    TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_test", &st, raw, strlen(raw), &calls, "tool_calls", 10, 8, NULL));
     shutdown(sv[0], SHUT_WR);
     char *out = read_socket_text(sv[1]);
     TEST_ASSERT(out && strstr(out, "\"reasoning_content\":\"need a tool") != NULL);
@@ -363,6 +363,262 @@ static void test_mellum_server_stream(void) {
     request_free(&r);
     if (test_failures == failures_before)
         printf("mellum-server: a streamed answer sends reasoning, content as it comes, and the call as tool_calls\n");
+}
+
+/* A rejected tool block was hidden during streaming. Its failure must still
+ * reach the client after any reasoning already sent. */
+static void test_mellum_server_stream_parse_error(void) {
+    const int failures_before = test_failures;
+    int sv[2];
+    TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    request r;
+    request_init(&r, REQ_CHAT, 128);
+    r.api = API_OPENAI;
+    r.stream = true;
+    r.think_mode = DS4_THINK_HIGH;
+    r.has_tools = true;
+    r.model_syntax = SERVER_MODEL_SYNTAX_HERMES;
+
+    const char *raw = "<think>\nneed an edit\n</think>\n\n<tool_call>"
+                      "{\"name\": \"edit\", \"arguments\": {bad}}</tool_call>";
+    openai_stream st;
+    openai_stream_start(&r, &st);
+    TEST_ASSERT(sse_chunk(sv[0], &r, "chatcmpl_bad_tool", NULL, NULL));
+    TEST_ASSERT(openai_sse_stream_update(sv[0], NULL, &r, "chatcmpl_bad_tool",
+                                         &st, raw, strlen(raw), false));
+
+    char err[128] = "", *content = NULL, *reasoning = NULL;
+    tool_calls calls = {0};
+    const char *finish = "stop";
+    bool recovered = false;
+    TEST_ASSERT(!parse_generated_message_for_response_for_syntax(
+        r.model_syntax, raw, true, true, true, &finish, err, sizeof(err),
+        &content, &reasoning, &calls, &recovered, NULL));
+    TEST_ASSERT(recovered && calls.len == 0);
+    finish = tool_parse_failure_recovery_finish(&r, finish, false);
+    TEST_ASSERT(!strcmp(finish, "error"));
+    TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_bad_tool", &st,
+                                       raw, strlen(raw), &calls, finish, 10, 8, err));
+    shutdown(sv[0], SHUT_WR);
+    char *out = read_socket_text(sv[1]);
+    TEST_ASSERT(strstr(out, "\"reasoning_content\":\"need an edit") != NULL);
+    TEST_ASSERT(strstr(out, "event: error\ndata: {\"error\":{") != NULL);
+    TEST_ASSERT(strstr(out, "\"type\":\"server_error\"") != NULL);
+    TEST_ASSERT(strstr(out, "\"message\":\"invalid tool call\"") != NULL);
+    TEST_ASSERT(strstr(out, "\"finish_reason\":\"stop\"") == NULL);
+    TEST_ASSERT(strstr(out, "\"tool_calls\"") == NULL);
+    TEST_ASSERT(strstr(out, "<tool_call>") == NULL);
+    TEST_ASSERT(strstr(out, "data: [DONE]") == NULL);
+
+    free(out);
+    free(content);
+    free(reasoning);
+    tool_calls_free(&calls);
+    openai_stream_free(&st);
+    request_free(&r);
+    close(sv[0]);
+    close(sv[1]);
+    if (test_failures == failures_before)
+        printf("mellum-server: a rejected streamed tool call sends an SSE error instead of a silent stop\n");
+}
+
+/* Traced Phase 3 replays emitted complete arguments with an extra or missing
+ * outer }. The argument object itself must remain unchanged. */
+static void test_mellum_server_redundant_call_closes(void) {
+    static const char args[] =
+        "{\"path\":\"templates/complaints.html\",\"edits\":[{"
+        "\"oldText\":\"{% endfor %}\",\"newText\":\"{% endfor %}\\n"
+        "<form class=\\\"row g-3\\\" action=\\\"/complaints\\\" method=\\\"post\\\">"
+        "</form>\"}]}";
+    static const struct { const char *suffix; bool accepted; } cases[] = {
+        {"}", true},
+        {"}}", true},
+        {"}} \n }", true},
+        {"", true},
+        {"}} trailing text", false},
+        {"}}{\"name\":\"bash\",\"arguments\":{\"command\":\"echo unexpected\"}}", false},
+        {"}}]", false},
+        {",", false},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        buf raw = {0};
+        buf_printf(&raw, "<think>\nAdd the form.\n</think>\n\n<tool_call>"
+                         "{\"name\":\"edit\",\"arguments\":%s%s\n</tool_call>", args, cases[i].suffix);
+        char err[128] = "", *content = NULL, *reasoning = NULL;
+        const char *finish = "tool_calls";
+        tool_calls calls = {0};
+        bool recovered = false;
+        bool ok = parse_generated_message_for_response_for_syntax(
+            SERVER_MODEL_SYNTAX_HERMES, raw.ptr, true, true, true, &finish,
+            err, sizeof(err), &content, &reasoning, &calls, &recovered, NULL);
+        TEST_ASSERT(ok == cases[i].accepted);
+        if (cases[i].accepted) {
+            TEST_ASSERT(calls.len == 1);
+            if (calls.len == 1) {
+                TEST_ASSERT(!strcmp(calls.v[0].name, "edit"));
+                TEST_ASSERT(!strcmp(calls.v[0].arguments, args));
+                TEST_ASSERT(calls.raw_tool_text && !strcmp(calls.raw_tool_text, strstr(raw.ptr, "</think>") + 8));
+                TEST_ASSERT(hermes_raw_calls_match(calls.raw_tool_text, &calls));
+            }
+            TEST_ASSERT(reasoning && !strcmp(reasoning, "Add the form."));
+        } else {
+            TEST_ASSERT(recovered && calls.len == 0);
+        }
+        free(content);
+        free(reasoning);
+        tool_calls_free(&calls);
+        buf_free(&raw);
+    }
+    const char *incomplete = "<tool_call>{\"name\":\"edit\",\"arguments\":{\"path\":\"a\"</tool_call>";
+    char *content = NULL, *reasoning = NULL;
+    tool_calls calls = {0};
+    TEST_ASSERT(!parse_generated_message_ex_for_syntax(SERVER_MODEL_SYNTAX_HERMES, incomplete, false,
+                                                       &content, &reasoning, &calls));
+    TEST_ASSERT(calls.len == 0);
+    free(content);
+    free(reasoning);
+    tool_calls_free(&calls);
+}
+
+/* A normal model stop may omit the outer XML end after a complete call.
+ * Recover only that wrapper; never complete an argument or ignore trailing text. */
+static void test_mellum_server_missing_tool_end(void) {
+    static const char args[] =
+        "{\"path\":\"templates/base.html\",\"edits\":[{"
+        "\"oldText\":\"{% block \\\"content\\\" %}\","
+        "\"newText\":\"{% block content %}\"}]}";
+    buf raw = {0}, repaired = {0};
+    buf_printf(&raw, "<think>\nRemove the quotes.\n</think>\n\n"
+                     "<tool_call>\n{\"name\":\"edit\",\"arguments\":%s}\n", args);
+    bool ok = try_repair_dsml(raw.ptr, raw.len, &repaired);
+    TEST_ASSERT(ok);
+    if (ok) {
+        TEST_ASSERT(repaired.len == raw.len + strlen("</tool_call>"));
+        TEST_ASSERT(!memcmp(raw.ptr, repaired.ptr, raw.len));
+        char *content = NULL, *reasoning = NULL;
+        tool_calls calls = {0};
+        TEST_ASSERT(parse_hermes_generated_message_ex(repaired.ptr, true, &content, &reasoning, &calls));
+        TEST_ASSERT(calls.len == 1);
+        if (calls.len == 1) {
+            TEST_ASSERT(!strcmp(calls.v[0].name, "edit"));
+            TEST_ASSERT(!strcmp(calls.v[0].arguments, args));
+        }
+        free(content);
+        free(reasoning);
+        tool_calls_free(&calls);
+    }
+    buf_free(&repaired);
+    buf_free(&raw);
+
+    static const struct { const char *text; bool accepted; } cases[] = {
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"}}", true},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"pwd\\\"}\"}", true},
+        {"<tool_call>{\"name\":\"write\",\"arguments\":{\"content\":\"literal </tool_call>\"}}", true},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"}} trailing", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"}}garbage</tool_call>", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"}} duplicate</tool_call>", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"}}</tool_call>", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"}", true},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pwd\"", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{\"command\":\"pw", false},
+        {"<tool_call>{\"name\":\"edit\",\"arguments\":{\"edits\":[{}", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"pw\"}", false},
+        {"<think>Example <tool_call>{\"name\":\"bash\",\"arguments\":{}}", false},
+        {"<tool_call>{\"name\":\"bash\",\"arguments\":{}}</tool_call>\n"
+         "<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"app.py\"}}", true},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        buf candidate = {0};
+        TEST_ASSERT(try_repair_dsml(cases[i].text, strlen(cases[i].text), &candidate) == cases[i].accepted);
+        buf_free(&candidate);
+    }
+}
+
+static void test_mellum_server_stream_recovery(void) {
+    int sv[2];
+    TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    request r;
+    request_init(&r, REQ_CHAT, 128);
+    r.api = API_OPENAI;
+    r.stream = true;
+    r.has_tools = true;
+    r.think_mode = DS4_THINK_HIGH;
+    r.model_syntax = SERVER_MODEL_SYNTAX_HERMES;
+    openai_stream st;
+    openai_stream_start(&r, &st);
+    /* A reduced form of the real traced edit: an extra } inside edits. */
+    const char *bad = "<think>\nFix the page.\n</think>\n\n<tool_call>"
+        "{\"name\":\"edit\",\"arguments\":{\"path\":\"app.py\",\"edits\":["
+        "{\"oldText\":\"old\",\"newText\":\"new\"}}]}</tool_call>";
+    TEST_ASSERT(openai_sse_stream_update(sv[0], NULL, &r, "retry", &st, bad, strlen(bad), false));
+    TEST_ASSERT(st.sent_reasoning && !st.sent_content && !st.tool.emitted_any);
+    TEST_ASSERT(can_continue_after_tool_error(&r, &st));
+    char *content = NULL, *reasoning = NULL;
+    tool_calls calls = {0};
+    TEST_ASSERT(!parse_hermes_generated_message_ex(bad, true, &content, &reasoning, &calls));
+    TEST_ASSERT(calls.len == 0);
+    free(content); free(reasoning); tool_calls_free(&calls);
+
+    /* Reinitialize offsets for the new generation, preserving the SSE response.
+     * Only the model's fresh, valid action may reach the client. */
+    openai_stream_free(&st);
+    openai_stream_start(&r, &st);
+    const char *good = "<think>\nUse valid JSON.\n</think>\n\n<tool_call>"
+        "{\"name\":\"read\",\"arguments\":{\"path\":\"app.py\"}}</tool_call>";
+    content = reasoning = NULL;
+    TEST_ASSERT(parse_hermes_generated_message_ex(good, true, &content, &reasoning, &calls));
+    TEST_ASSERT(openai_sse_stream_update(sv[0], NULL, &r, "retry", &st, good, strlen(good), false));
+    TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "retry", &st, good, strlen(good),
+                                      &calls, "tool_calls", 10, 30, NULL));
+    shutdown(sv[0], SHUT_WR);
+    char *out = read_socket_text(sv[1]);
+    TEST_ASSERT(strstr(out, "Fix the page.") && strstr(out, "Use valid JSON."));
+    TEST_ASSERT(strstr(out, "\"name\":\"read\"") != NULL);
+    TEST_ASSERT(strstr(out, "\"name\":\"edit\"") == NULL);
+    TEST_ASSERT(strstr(out, "\"finish_reason\":\"tool_calls\"") != NULL);
+    TEST_ASSERT(strstr(out, "event: error") == NULL);
+    free(out); free(content); free(reasoning); tool_calls_free(&calls);
+    openai_stream_free(&st);
+    close(sv[0]); close(sv[1]);
+
+    openai_stream_start(&r, &st);
+    st.sent_content = true;
+    TEST_ASSERT(!can_continue_after_tool_error(&r, &st));
+    st.sent_content = false;
+    st.tool.emitted_any = true;
+    TEST_ASSERT(!can_continue_after_tool_error(&r, &st));
+    st.tool.emitted_any = false;
+    r.model_syntax = SERVER_MODEL_SYNTAX_DEEPSEEK;
+    TEST_ASSERT(!can_continue_after_tool_error(&r, &st));
+    r.model_syntax = SERVER_MODEL_SYNTAX_HERMES;
+    r.api = API_ANTHROPIC;
+    TEST_ASSERT(!can_continue_after_tool_error(&r, &st));
+    r.stream = false;
+    TEST_ASSERT(can_continue_after_tool_error(&r, &st));
+    openai_stream_free(&st);
+    request_free(&r);
+}
+
+static void test_mellum_server_parse_failure_stops(void) {
+    static const struct {
+        api_style api;
+        bool stream, client_stop;
+        const char *finish, *want;
+    } cases[] = {
+        {API_OPENAI, true, false, "stop", "error"},
+        {API_OPENAI, true, false, "length", "length"},
+        {API_OPENAI, true, true, "stop", "stop"},
+        {API_OPENAI, true, true, "length", "length"},
+        {API_OPENAI, true, true, "error", "error"},
+        {API_OPENAI, false, false, "stop", "stop"},
+        {API_RESPONSES, true, false, "stop", "stop"},
+        {API_ANTHROPIC, true, false, "stop", "stop"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        request r = {.kind = REQ_CHAT, .api = cases[i].api, .stream = cases[i].stream};
+        TEST_ASSERT(!strcmp(tool_parse_failure_recovery_finish(&r, cases[i].finish, cases[i].client_stop),
+                            cases[i].want));
+    }
 }
 
 /* P6-R6: while Mellum generates, the tool-marker tracker sees a Hermes call start and end (a </tool_call> inside one

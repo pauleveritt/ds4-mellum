@@ -20,6 +20,7 @@ static void hermes_trim_split(char **content_out, char **reasoning_out) {
  * holding it; other keys are skipped; a missing name or a malformed value refuses the call. */
 static bool hermes_parse_call(const char **p, tool_call *out) {
     char *name = NULL, *args = NULL;
+    bool omitted_outer_close = false;
     json_ws(p);
     if (**p != '{') return false;
     (*p)++;
@@ -64,6 +65,13 @@ static bool hermes_parse_call(const char **p, tool_call *out) {
         free(key);
         if (!ok) goto bad;
         json_ws(p);
+        /* Only the outer call wrapper may be incomplete. Arguments must
+         * already contain a whole object, and the explicit tool end must
+         * follow immediately; never supply a missing argument delimiter. */
+        if (args && !strncmp(*p, "</tool_call>", strlen("</tool_call>"))) {
+            omitted_outer_close = true;
+            break;
+        }
         if (**p == ',') {
             (*p)++;
             json_ws(p);
@@ -72,8 +80,8 @@ static bool hermes_parse_call(const char **p, tool_call *out) {
             goto bad;
         }
     }
-    if (**p != '}' || !name || !name[0]) goto bad;
-    (*p)++;
+    if ((!omitted_outer_close && **p != '}') || !name || !name[0]) goto bad;
+    if (!omitted_outer_close) (*p)++;
     out->name = name;
     out->arguments = args ? args : xstrdup("{}");
     return true;
@@ -131,6 +139,11 @@ static bool parse_hermes_generated_message_ex(const char *text,
         tool_call tc = {0};
         if (!hermes_parse_call(&p, &tc)) return false;
         p = skip_ascii_ws(p);
+        /* Mellum sometimes repeats a closing brace after the complete call
+         * object (e.g. an edit ends in }]}}}). Its arguments already parsed
+         * in full; tolerate only redundant object closes before the end tag.
+         * Other trailing data still fails, and raw_tool_text keeps every byte. */
+        while (*p == '}') p = skip_ascii_ws(p + 1);
         if (strncmp(p, tool_end, strlen(tool_end)) != 0) {
             free(tc.name);
             free(tc.arguments);

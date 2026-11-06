@@ -7319,6 +7319,11 @@ static void test_server_unit_group(void) {
     test_mellum_server_visible_text();
     test_mellum_server_continuations();
     test_mellum_server_stream();
+    test_mellum_server_stream_parse_error();
+    test_mellum_server_redundant_call_closes();
+    test_mellum_server_missing_tool_end();
+    test_mellum_server_stream_recovery();
+    test_mellum_server_parse_failure_stops();
     test_mellum_server_tracker();
 }
 

@@ -6534,7 +6534,7 @@ static DS4_SERVER_MAYBE_UNUSED bool parse_generated_message_ex(
                                                  calls);
 }
 
-/* Try to repair a truncated DSML block.
+/* Try to repair a truncated tool wrapper (DSML or Mellum's Hermes).
  *
  * Only the outer wrapper may be missing. An unfinished invocation can still
  * be missing arguments; an unfinished value can be a truncated shell command
@@ -6558,6 +6558,30 @@ static bool try_repair_dsml(const char *s, size_t len, buf *out) {
     const char *ts, *te, *is, *ie, *ps, *pe;
     const char *first = find_any_tool_start(scan_start);
     if (!first) return false;
+    if (!strncmp(first, "<tool_call>", strlen("<tool_call>"))) {
+        /* Hermes uses one JSON call inside an XML wrapper. Supply only the
+         * missing end tag, then require a complete parse through that tag.
+         * The suffix check matters: the parser can otherwise return earlier
+         * calls while leaving trailing garbage or a second end tag unread. */
+        const char *think_start = strstr(s, "<think>");
+        if (!think_end && think_start && think_start < first) return false;
+        buf candidate = {0};
+        buf_append(&candidate, s, len);
+        buf_puts(&candidate, "</tool_call>");
+        char *content = NULL, *reasoning = NULL;
+        tool_calls calls = {0};
+        bool ok = parse_hermes_generated_message_ex(candidate.ptr, think_end != NULL,
+                                                   &content, &reasoning, &calls);
+        size_t raw_len = calls.raw_tool_text ? strlen(calls.raw_tool_text) : 0;
+        ok = ok && calls.len > 0 && raw_len > 0 && raw_len <= candidate.len &&
+            !memcmp(candidate.ptr + candidate.len - raw_len, calls.raw_tool_text, raw_len);
+        if (ok) buf_append(out, candidate.ptr, candidate.len);
+        free(content);
+        free(reasoning);
+        tool_calls_free(&calls);
+        buf_free(&candidate);
+        return ok;
+    }
     if (!strncmp(first, DS41_TOOL_CALLS_START, strlen(DS41_TOOL_CALLS_START))) {
         ts = DS41_TOOL_CALLS_START; te = DS41_TOOL_CALLS_END;
         is = DS41_INVOKE_START; ie = DS41_INVOKE_END;
@@ -6604,12 +6628,16 @@ static bool try_repair_dsml(const char *s, size_t len, buf *out) {
     return true;
 }
 
-static const char *tool_parse_failure_recovery_finish(const char *finish) {
+static const char *tool_parse_failure_recovery_finish(const request *r,
+                                                      const char *finish,
+                                                      bool client_stop) {
     /* Once DSML failed to parse there is no executable tool call to report.
-     * Preserve a true length stop, because callers can distinguish truncation
-     * from a completed turn.  Every other non-error tool-parse failure becomes
-     * a normal assistant stop with the raw model text returned as content. */
-    if (finish && !strcmp(finish, "length")) return "length";
+     * Preserve truncation and errors. The OpenAI live stream suppresses the
+     * rejected block, so a completed malformed call must become an error.
+     * Other paths retain the raw assistant fallback or continue generation. */
+    if (finish && (!strcmp(finish, "length") || !strcmp(finish, "error"))) return finish;
+    if (r && r->stream && r->api == API_OPENAI && r->kind == REQ_CHAT && !client_stop)
+        return "error";
     return "stop";
 }
 
@@ -6652,7 +6680,7 @@ static bool parse_generated_message_for_response_for_syntax(server_model_syntax 
      * a last-resort assistant fallback instead of crashing the request. */
     const char *finish = finish_io && *finish_io ? *finish_io : "stop";
     if (has_tools && saw_tool_start && strcmp(finish, "error") != 0) {
-        if (finish_io) *finish_io = tool_parse_failure_recovery_finish(finish);
+        if (finish_io) *finish_io = tool_parse_failure_recovery_finish(NULL, finish, false);
         if (err && errlen) snprintf(err, errlen, "invalid tool call");
         if (recovered_out) *recovered_out = true;
     }
@@ -7055,6 +7083,17 @@ static void openai_tool_stream_free(openai_tool_stream *ts) {
 static void openai_stream_free(openai_stream *st) {
     if (!st) return;
     openai_tool_stream_free(&st->tool);
+}
+
+static bool can_continue_after_tool_error(const request *r, const openai_stream *st) {
+    if (!r) return false;
+    if (!r->stream) return true;
+    /* Hermes calls are buffered until their JSON validates. Reasoning may
+     * already be visible, but an answer or partial executable call cannot be
+     * retracted. Other streaming protocols retain their error fallback. */
+    return r->api == API_OPENAI && r->kind == REQ_CHAT && r->has_tools &&
+        r->model_syntax == SERVER_MODEL_SYNTAX_HERMES && st && st->active &&
+        !st->sent_content && !st->tool.emitted_any;
 }
 
 static bool openai_tool_stream_has_id(const openai_tool_stream *ts,
@@ -7989,7 +8028,11 @@ static bool openai_sse_finish_live(int fd, server *s, const request *r, const ch
                                    openai_stream *st, const char *raw,
                                    size_t raw_len, const tool_calls *calls,
                                    const char *finish, int prompt_tokens,
-                                   int completion_tokens) {
+                                   int completion_tokens, const char *error) {
+    /* A failed turn must reach the client even when tool markup was hidden
+     * during decoding. Do not publish buffered calls or a successful end. */
+    if (finish && !strcmp(finish, "error"))
+        return sse_error_event(fd, r, error);
     if (!openai_sse_stream_update(fd, s, r, id, st, raw, raw_len, true)) return false;
 
     buf b = {0};
@@ -13850,6 +13893,10 @@ static void generate_job_inner(server *s, server_slot *slot, job *j) {
     if (!rng) rng = UINT64_C(0x9e3779b97f4a7c15);
 decode_again:
     ;
+    if (dsml_recovery_attempted && j->req.stream) {
+        openai_stream_free(&openai_live);
+        openai_stream_start(&j->req, &openai_live);
+    }
     buf text = {0};
     size_t plain_stream_pos = 0;
     size_t stop_scan_from = 0;
@@ -14266,7 +14313,8 @@ decode_again:
             tool_calls_free(&test_calls);
         }
         if (!completed_truncation) {
-            if (!j->req.stream && !dsml_recovery_attempted && completion < max_tokens) {
+            if (can_continue_after_tool_error(&j->req, &openai_live) &&
+                !dsml_recovery_attempted && completion < max_tokens) {
                 int recovery_tokens = 0;
                 char recovery_err[160] = {0};
                 server_log(DS4_LOG_WARNING,
@@ -14365,7 +14413,7 @@ decode_again:
              * Semantic repair is intentionally avoided: if the parser cannot
              * execute the block, feed the model a tool error and the protocol
              * reminder so it owns the corrected next action. */
-            if (!j->req.stream && !dsml_recovery_attempted &&
+            if (can_continue_after_tool_error(&j->req, &openai_live) && !dsml_recovery_attempted &&
                 strcmp(final_finish, "length") != 0 && !client_stop &&
                 completion < max_tokens) {
                 int recovery_tokens = 0;
@@ -14406,6 +14454,10 @@ decode_again:
                          recovery_err[0] ? recovery_err : "unknown error");
             }
             if (!parsed_ok) {
+                /* The OpenAI live stream has already suppressed the rejected
+                 * tool block. Report a failed turn instead of an empty stop.
+                 * Keep genuine length/client stops distinguishable. */
+                final_finish = tool_parse_failure_recovery_finish(&j->req, final_finish, client_stop);
                 /* Print raw DSML snippet for debugging */
                 size_t dsml_snippet_len = 0;
                 const char *dsml_start = find_any_tool_start(text.ptr ? text.ptr : "");
@@ -14416,10 +14468,11 @@ decode_again:
                 /* Also log a snippet of the full text to see what the model output */
                 size_t text_snippet_len = text.len > 300 ? 300 : text.len;
                 server_log(DS4_LOG_WARNING,
-                           "ds4-server: chat ctx=%s%s%s invalid tool call returned as assistant text finish=%s [text_len=%zu saw_start=%d saw_end=%d text_snippet: %.*s]",
+                           "ds4-server: chat ctx=%s%s%s invalid tool call returned as %s finish=%s [text_len=%zu saw_start=%d saw_end=%d text_snippet: %.*s]",
                            ctx_span,
                            req_flags[0] ? " " : "",
                            req_flags,
+                           !strcmp(final_finish, "error") ? "streaming error" : "assistant text",
                            final_finish,
                            text.len,
                            saw_tool_start,
@@ -14434,7 +14487,8 @@ decode_again:
                            (int)dsml_snippet_len,
                            dsml_start ? dsml_start : "(none)");
                 trace_event(s, trace_id,
-                            "invalid tool call returned as assistant text finish=%s",
+                            "invalid tool call returned as %s finish=%s",
+                            !strcmp(final_finish, "error") ? "streaming error" : "assistant text",
                             final_finish);
             }
         }
@@ -14552,7 +14606,7 @@ decode_again:
             response_ok = openai_sse_finish_live(j->fd, s, &j->req, id, &openai_live,
                                                  text.ptr ? text.ptr : "", text.len,
                                                  &parsed_calls, final_finish,
-                                                 prompt_tokens, completion);
+                                                 prompt_tokens, completion, err);
         } else if (responses_live_chat) {
             /* If parse recovered a malformed tool call back to plain text,
              * pass parsed_content so the streaming tail can be flushed; in
@@ -17428,7 +17482,7 @@ static void test_openai_tool_stream_sends_incremental_text(void) {
     tool_calls calls = make_swapped_bash_call();
     TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_test", &st,
                                        raw, strlen(raw), &calls,
-                                       "tool_calls", 10, 8));
+                                       "tool_calls", 10, 8, NULL));
     shutdown(sv[0], SHUT_WR);
     char *out = read_socket_text(sv[1]);
 
@@ -17477,7 +17531,7 @@ static void test_openai_stream_reroutes_second_reasoning_pass(void) {
         "<think>first pass</think>escaped draft</think>final answer";
     TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_second_think",
                                        &st, complete, strlen(complete), NULL,
-                                       "stop", 5, 9));
+                                       "stop", 5, 9, NULL));
     shutdown(sv[0], SHUT_WR);
     char *out = read_socket_text(sv[1]);
 
@@ -17683,7 +17737,7 @@ static void test_openai_chat_stream_splits_reasoning_without_tools(void) {
         "We need to generate a title</think>Free disk space check";
     TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_title", &st,
                                        raw2, strlen(raw2), NULL,
-                                       "stop", 12, 8));
+                                       "stop", 12, 8, NULL));
     shutdown(sv[0], SHUT_WR);
     char *out = read_socket_text(sv[1]);
 
@@ -17756,7 +17810,7 @@ static void test_openai_tool_stream_sends_partial_arguments(void) {
     TEST_ASSERT(!strncmp(calls.v[0].id, "call_", 5));
     TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_partial_tool", &st,
                                        raw_complete, strlen(raw_complete), &calls,
-                                       "tool_calls", 10, 4));
+                                       "tool_calls", 10, 4, NULL));
 
     shutdown(sv[0], SHUT_WR);
     char *out = read_socket_text(sv[1]);
@@ -17826,7 +17880,7 @@ static void test_openai_glm_tool_stream_suppresses_raw_tool_call(void) {
     TEST_ASSERT(calls.len == 1);
     TEST_ASSERT(openai_sse_finish_live(sv[0], NULL, &r, "chatcmpl_glm_tool", &st,
                                        raw, strlen(raw), &calls,
-                                       "tool_calls", 10, 4));
+                                       "tool_calls", 10, 4, NULL));
 
     shutdown(sv[0], SHUT_WR);
     char *out = read_socket_text(sv[1]);
