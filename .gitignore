@@ -136,3 +136,6 @@ __pycache__/
 /tests/test_mellum_trace_stream
 /tools/mellum_metal_limit
 /tests/test_prompt_prefix
+
+# Local recovery archive; trial reports remain versioned in demo/.
+/demo/ac-demo-extras/
