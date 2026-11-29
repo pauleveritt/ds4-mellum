@@ -116,6 +116,13 @@ bool ds4_test_session_graph_pos(ds4_session *s, uint32_t *pos) {
     return true;
 }
 
+/* Where the last sync began prefilling: 0 after a reset, else the position it resumed from. */
+bool ds4_test_session_sync_start(ds4_session *s, uint32_t *start) {
+    if (!s || !start || !ds4_session_is_qwen4(s)) return false;
+    *start = (uint32_t)s->test_sync_start;
+    return true;
+}
+
 /* For tests/ds4_test.c --mellum-bk: at the rewind frontier, k one-row forwards (chunk false) or one k-row forward
  * (chunk true); logits_last gets the last row's logits and ms the wall time from the first encode to that read.
  * Then the frontier is restored, outside the timing. */
@@ -128,7 +135,8 @@ bool ds4_test_mellum_rows_arm(ds4_session *s, const int *tokens, uint32_t k, boo
     }
     ds4_qwen4_gpu_graph *g = &s->qwen4_graph;
     const ds4_engine *e = s->engine;
-    if (!g->mellum_frontier_valid || g->mellum_frontier_pos != g->pos || g->pos + k > g->ctx_cap) return false;
+    const int f = mellum_frontier_at(g, g->pos);
+    if (f < 0 || g->pos + k > g->ctx_cap) return false;
     const double t0 = now_sec();
     bool ok = true;
     if (chunk) {
@@ -138,7 +146,7 @@ bool ds4_test_mellum_rows_arm(ds4_session *s, const int *tokens, uint32_t k, boo
             ok = mellum_graph_forward_tokens(g, &e->model, &e->weights, &tokens[i], 1, logits_last, false);
     }
     *ms = (now_sec() - t0) * 1e3;
-    return mellum_graph_frontier_copy(g, false) && ok;
+    return mellum_graph_frontier_copy(g, (uint32_t)f, false) && ok;
 #else
     (void)s; (void)tokens; (void)k; (void)chunk; (void)logits_last; (void)ms;
     return false;
@@ -160,7 +168,8 @@ bool ds4_test_mellum_b0_arm(ds4_session *s, const int tokens[2], bool verify, fl
     }
     ds4_qwen4_gpu_graph *g = &s->qwen4_graph;
     const ds4_engine *e = s->engine;
-    if (!g->mellum_frontier_valid || g->mellum_frontier_pos != g->pos || g->pos + 2u > g->ctx_cap) return false;
+    const int f = mellum_frontier_at(g, g->pos);
+    if (f < 0 || g->pos + 2u > g->ctx_cap) return false;
     *head_ms = 0.0;
     const double t0 = now_sec();
     bool ok;
@@ -176,7 +185,7 @@ bool ds4_test_mellum_b0_arm(ds4_session *s, const int tokens[2], bool verify, fl
         *head_ms = (now_sec() - t1) * 1e3;
     }
     *ms = (now_sec() - t0) * 1e3;
-    return mellum_graph_frontier_copy(g, false) && ok;
+    return mellum_graph_frontier_copy(g, (uint32_t)f, false) && ok;
 #else
     (void)s; (void)tokens; (void)verify; (void)logits0; (void)logits1; (void)ms; (void)head_ms;
     return false;

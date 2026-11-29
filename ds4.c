@@ -508,6 +508,7 @@ static const char *glm_graph_env_value(const char *rocm_name,
 
 enum {
     DS4_MAX_LAYER            = 79,
+    DS4_MELLUM_FRONTIERS     = 2,   /* rewind frontiers a Mellum session keeps (mellum_frontier_save) */
     DS4_MAX_EMBD             = 7168,
     DS4_MAX_VOCAB            = 248320,
     DS4_MAX_HEAD             = 128,
@@ -58907,14 +58908,17 @@ typedef struct ds4_qwen4_gpu_graph {
      * transients, and the bytes the allocator took. */
     ds4_gpu_tensor *mellum_tag[DS4_MAX_LAYER];
     ds4_gpu_tensor *mellum_scratch[MELLUM_SCRATCH_COUNT];
-    /* The rewind frontier: the rings, their tags and the logits where the last sync ended (at
-     * mellum_frontier_pos).  A full layer's rows below it never change while it is valid, so a rewind to
-     * exactly there restores the session at any length; a reset or a rewind below it makes it stale. */
-    ds4_gpu_tensor *mellum_frontier_k[DS4_MAX_LAYER], *mellum_frontier_v[DS4_MAX_LAYER];
-    ds4_gpu_tensor *mellum_frontier_tag[DS4_MAX_LAYER];
-    float *mellum_frontier_logits;
-    uint32_t mellum_frontier_pos;
-    bool mellum_frontier_valid;
+    /* The rewind frontiers: the rings, their tags and the logits where each of the last
+     * DS4_MELLUM_FRONTIERS syncs ended (at mellum_frontier_pos[f]).  A full layer's rows below a valid one
+     * never change, so a rewind to exactly there restores the session at any length; a reset or a rewind
+     * below it makes it stale.  Two let a host that drops the previous reply's thinking each round sync
+     * from the frontier where that reply began, which by then is the older one. */
+    ds4_gpu_tensor *mellum_frontier_k[DS4_MELLUM_FRONTIERS][DS4_MAX_LAYER];
+    ds4_gpu_tensor *mellum_frontier_v[DS4_MELLUM_FRONTIERS][DS4_MAX_LAYER];
+    ds4_gpu_tensor *mellum_frontier_tag[DS4_MELLUM_FRONTIERS][DS4_MAX_LAYER];
+    float *mellum_frontier_logits[DS4_MELLUM_FRONTIERS];
+    uint32_t mellum_frontier_pos[DS4_MELLUM_FRONTIERS];
+    bool mellum_frontier_valid[DS4_MELLUM_FRONTIERS];
     uint64_t mellum_allocated_bytes;
     bool mellum_exact_prefill;      /* DS4_MELLUM_EXACT_PREFILL, read at allocation (mellum_graph_alloc) */
     uint32_t mellum_moe_nax;        /* DS4_MELLUM_MOE_NAX, read there too: 2 the tensor tiles, 0 the simdgroup tiles */
@@ -59140,11 +59144,13 @@ static void qwen4_graph_free(ds4_qwen4_gpu_graph *g) {
         ds4_gpu_tensor_free(g->snap0_lin_state[il]);
         ds4_gpu_tensor_free(g->snap0_lin_hist[il]);
         ds4_gpu_tensor_free(g->mellum_tag[il]);
-        ds4_gpu_tensor_free(g->mellum_frontier_k[il]);
-        ds4_gpu_tensor_free(g->mellum_frontier_v[il]);
-        ds4_gpu_tensor_free(g->mellum_frontier_tag[il]);
+        for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++) {
+            ds4_gpu_tensor_free(g->mellum_frontier_k[f][il]);
+            ds4_gpu_tensor_free(g->mellum_frontier_v[f][il]);
+            ds4_gpu_tensor_free(g->mellum_frontier_tag[f][il]);
+        }
     }
-    free(g->mellum_frontier_logits);
+    for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++) free(g->mellum_frontier_logits[f]);
     for (uint32_t i = 0; i < MELLUM_SCRATCH_COUNT; i++) ds4_gpu_tensor_free(g->mellum_scratch[i]);
     ds4_gpu_tensor_free(g->mellum_stream_gate);
     ds4_gpu_tensor_free(g->mellum_stream_save);
@@ -59489,7 +59495,7 @@ static void qwen4_graph_reset(ds4_qwen4_gpu_graph *g) {
     g->snap0_valid = false;
     g->snap_after_first = false;
     g->snap_after_second = false;
-    g->mellum_frontier_valid = false;
+    for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++) g->mellum_frontier_valid[f] = false;
     if (ds4_model_is_mellum()) (void)mellum_graph_forget_ring(g);
 }
 
@@ -60355,9 +60361,9 @@ static bool qwen4_graph_state_copy0(ds4_qwen4_gpu_graph *g, bool save) {
                                       &g->snap0_pos, &g->snap0_mrope_delta);
 }
 
-/* Mellum's rewind frontier: save copies every ring (K, V and tags) to the frontier at the graph's position, restore
+/* Mellum's rewind frontier f: save copies every ring (K, V and tags) to it at the graph's position, restore
  * copies them back and returns the graph there.  The logits are the session's, copied by the caller. */
-static bool mellum_graph_frontier_copy(ds4_qwen4_gpu_graph *g, bool save) {
+static bool mellum_graph_frontier_copy(ds4_qwen4_gpu_graph *g, uint32_t f, bool save) {
     const uint64_t ring_bytes = (uint64_t)DS4_N_SWA * DS4_N_HEAD_KV * DS4_N_HEAD_DIM * sizeof(uint16_t);
     const uint64_t tag_bytes = (uint64_t)DS4_N_SWA * sizeof(int32_t);
     if (!glm_graph_begin_commands_if_needed()) return false;
@@ -60365,21 +60371,53 @@ static bool mellum_graph_frontier_copy(ds4_qwen4_gpu_graph *g, bool save) {
     for (uint32_t il = 0; il < DS4_N_LAYER && ok; il++) {
         if (!ds4_mellum_layer_is_sliding(il)) continue;
         ds4_gpu_tensor *live[3] = { g->layer_k_cache[il], g->layer_v_cache[il], g->mellum_tag[il] };
-        ds4_gpu_tensor *copy[3] = { g->mellum_frontier_k[il], g->mellum_frontier_v[il], g->mellum_frontier_tag[il] };
+        ds4_gpu_tensor *copy[3] = { g->mellum_frontier_k[f][il], g->mellum_frontier_v[f][il],
+                                    g->mellum_frontier_tag[f][il] };
         for (int i = 0; i < 3 && ok; i++)
             ok = ds4_gpu_tensor_copy(save ? copy[i] : live[i], 0, save ? live[i] : copy[i], 0,
                                      i < 2 ? ring_bytes : tag_bytes) != 0;
     }
     if (!ds4_gpu_end_commands()) ok = false;
     if (save) {
-        g->mellum_frontier_pos = g->pos;
-        g->mellum_frontier_valid = ok;
+        g->mellum_frontier_pos[f] = g->pos;
+        g->mellum_frontier_valid[f] = ok;
     } else if (ok) {
-        g->pos = g->mellum_frontier_pos;
+        g->pos = g->mellum_frontier_pos[f];
     } else {
-        g->mellum_frontier_valid = false;
+        g->mellum_frontier_valid[f] = false;
     }
     return ok;
+}
+
+/* The valid frontier at exactly pos, else -1. */
+static int mellum_frontier_at(const ds4_qwen4_gpu_graph *g, uint32_t pos) {
+    for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++)
+        if (g->mellum_frontier_valid[f] && g->mellum_frontier_pos[f] == pos) return (int)f;
+    return -1;
+}
+
+/* The highest valid frontier at or below pos, else -1. */
+static int mellum_frontier_below(const ds4_qwen4_gpu_graph *g, uint32_t pos) {
+    int best = -1;
+    for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++)
+        if (g->mellum_frontier_valid[f] && g->mellum_frontier_pos[f] <= pos &&
+            (best < 0 || g->mellum_frontier_pos[f] > g->mellum_frontier_pos[best]))
+            best = (int)f;
+    return best;
+}
+
+/* Where a sync ends: save into the frontier already there, else an empty one, else the lowest. */
+static void mellum_frontier_save(ds4_qwen4_gpu_graph *g, const float *logits) {
+    int f = mellum_frontier_at(g, g->pos);
+    for (uint32_t i = 0; f < 0 && i < DS4_MELLUM_FRONTIERS; i++)
+        if (!g->mellum_frontier_valid[i]) f = (int)i;
+    if (f < 0) {
+        f = 0;
+        for (uint32_t i = 1; i < DS4_MELLUM_FRONTIERS; i++)
+            if (g->mellum_frontier_pos[i] < g->mellum_frontier_pos[f]) f = (int)i;
+    }
+    if (mellum_graph_frontier_copy(g, (uint32_t)f, true))
+        memcpy(g->mellum_frontier_logits[f], logits, (size_t)DS4_N_VOCAB * sizeof(float));
 }
 
 /* A rejected draft returns to the state the verify snapshotted after row 0,
@@ -61683,6 +61721,7 @@ struct ds4_session {
     bool qwen4_graph_ready;
     int qwen4_slot;   /* -1 when the session holds private recurrent state */
     bool qwen4_rewound;
+    int test_sync_start;        /* where the last qwen4 sync began prefilling (ds4_test_session_sync_start) */
     float *qwen4_verify_logits;
     uint64_t qwen4_spec_cycles;
     uint64_t qwen4_spec_accepted;
@@ -77375,6 +77414,17 @@ static int ds4_session_sync_internal(ds4_session *s, const ds4_tokens *prompt, c
         int start = 0;
         s->glm_mtp_have = 0;
         s->glm_mtp_have2 = false;
+        if (ds4_model_is_mellum() && s->checkpoint_valid &&
+            s->qwen4_graph.pos == (uint32_t)s->checkpoint.len &&
+            !ds4_tokens_starts_with(prompt, &s->checkpoint)) {
+            /* Mellum cannot truncate its rings: resume from the highest frontier the prompt keeps, if any */
+            int common = 0;
+            while (common < prompt->len && common < s->checkpoint.len &&
+                   prompt->v[common] == s->checkpoint.v[common])
+                common++;
+            const int f = mellum_frontier_below(&s->qwen4_graph, (uint32_t)common);
+            if (f >= 0) ds4_session_rewind(s, (int)s->qwen4_graph.mellum_frontier_pos[f]);
+        }
         if (s->checkpoint_valid &&
             s->qwen4_graph.pos == (uint32_t)s->checkpoint.len &&
             (!s->qwen4_rewound || prompt->len > s->checkpoint.len) &&
@@ -77386,6 +77436,7 @@ static int ds4_session_sync_internal(ds4_session *s, const ds4_tokens *prompt, c
             s->checkpoint.len = 0;
             s->checkpoint_valid = false;
         }
+        s->test_sync_start = start;
         for (int i = start; i < prompt->len; i++) {
             if (prompt->v[i] < 0 || prompt->v[i] >= (int)DS4_N_VOCAB) {
                 snprintf(err, errlen, "token id %d at position %d is outside the vocabulary", prompt->v[i], i);
@@ -77496,8 +77547,7 @@ static int ds4_session_sync_internal(ds4_session *s, const ds4_tokens *prompt, c
         s->checkpoint_valid = true;
         s->mtp_draft_valid = false;
         /* Mellum: where a sync ends is where a next request diverges from this one's answer */
-        if (ds4_model_is_mellum() && mellum_graph_frontier_copy(&s->qwen4_graph, true))
-            memcpy(s->qwen4_graph.mellum_frontier_logits, s->logits, (size_t)DS4_N_VOCAB * sizeof(float));
+        if (ds4_model_is_mellum()) mellum_frontier_save(&s->qwen4_graph, s->logits);
         return 0;
     }
 #endif
@@ -88115,17 +88165,19 @@ void ds4_session_rewind(ds4_session *s, int pos) {
         if (g->pos == (uint32_t)s->checkpoint.len && pos + 1 == s->checkpoint.len) {
             g->pos = (uint32_t)pos;
             s->qwen4_rewound = false;
-        } else if (g->pos == (uint32_t)s->checkpoint.len && g->mellum_frontier_valid &&
-                   (uint32_t)pos == g->mellum_frontier_pos && mellum_graph_frontier_copy(g, false)) {
-            /* where the last sync ended: the rings and logits saved there (mellum_graph_frontier_copy) */
-            memcpy(s->logits, g->mellum_frontier_logits, (size_t)DS4_N_VOCAB * sizeof(float));
+        } else if (g->pos == (uint32_t)s->checkpoint.len && mellum_frontier_at(g, (uint32_t)pos) >= 0 &&
+                   mellum_graph_frontier_copy(g, (uint32_t)mellum_frontier_at(g, (uint32_t)pos), false)) {
+            /* where a recent sync ended: the rings and logits saved there (mellum_graph_frontier_copy) */
+            memcpy(s->logits, g->mellum_frontier_logits[mellum_frontier_at(g, (uint32_t)pos)],
+                   (size_t)DS4_N_VOCAB * sizeof(float));
             s->qwen4_rewound = false;
         } else {
             qwen4_graph_reset(g);
             s->qwen4_rewound = true;
         }
-        /* below the frontier the kept rows may be replaced: its rings no longer describe them */
-        if ((uint32_t)pos < g->mellum_frontier_pos) g->mellum_frontier_valid = false;
+        /* below a frontier the kept rows may be replaced: its rings no longer describe them */
+        for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++)
+            if ((uint32_t)pos < g->mellum_frontier_pos[f]) g->mellum_frontier_valid[f] = false;
         state_ok = true;
     } else if (s->checkpoint_valid && ds4_session_is_qwen4(s)) {
         /* a verify snapshot can restore the verified block's start (the
@@ -88199,8 +88251,10 @@ int ds4_session_rewind_frontier(const ds4_session *s) {
     if (s->test_rewind_frontier > 0) return s->test_rewind_frontier;
 #ifdef DS4_HAS_QWEN4_GPU
     const ds4_qwen4_gpu_graph *g = &s->qwen4_graph;
-    if (s->qwen4_graph_ready && g->mellum_frontier_valid && g->mellum_frontier_pos <= (uint32_t)s->checkpoint.len)
-        return (int)g->mellum_frontier_pos;
+    if (s->qwen4_graph_ready) {
+        const int f = mellum_frontier_below(g, (uint32_t)s->checkpoint.len);
+        if (f >= 0) return (int)g->mellum_frontier_pos[f];
+    }
 #endif
     return -1;
 }

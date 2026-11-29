@@ -1294,6 +1294,72 @@ static void test_mellum_bk(void) {
     free(buf);
 }
 
+/* Two rewind frontiers (DS4_TEST_MELLUM_MODEL), as a host that drops the previous reply's thinking each round
+ * uses them: the dropped block starts where a sync ended, so a sync that diverges there restores the frontier
+ * saved at that position and prefills only from it, not from 0.  Syncing to the start of the newest reply first
+ * leaves a frontier there for the next round's drop; that is the older of the two by then.  The logits equal a
+ * fresh session's fed the same chunks, word for word. */
+bool ds4_test_session_sync_start(ds4_session *s, uint32_t *start);   /* ds4_mellum_test_hooks.inc */
+
+static void test_mellum_tokens_add(ds4_tokens *t, int base, int from, int n) {
+    for (int j = from; j < from + n; j++) ds4_tokens_push(t, test_mellum_token(base + j));
+}
+
+static void test_mellum_two_frontiers_case(ds4_engine *engine, int len) {
+    float *reuse = malloc(98304u * sizeof(float)), *fresh = malloc(98304u * sizeof(float));
+    TEST_ASSERT(reuse && fresh);
+    char err[256] = {0};
+    /* A: the prompt; R1..R3: replies of 40 (thinking, then 10 visible); X1..X3: tool results of 20 */
+    ds4_tokens a = {0}, p1 = {0}, p2a = {0}, p2 = {0}, p3a = {0}, p3 = {0};
+    test_mellum_tokens_add(&a, 0, 0, len);
+    test_mellum_tokens_add(&p1, 0, 0, len); test_mellum_tokens_add(&p1, 10000, 0, 40); test_mellum_tokens_add(&p1, 20000, 0, 20);
+    test_mellum_tokens_add(&p2a, 0, 0, len); test_mellum_tokens_add(&p2a, 10000, 30, 10); test_mellum_tokens_add(&p2a, 20000, 0, 20);
+    test_mellum_tokens_add(&p2, 0, 0, len); test_mellum_tokens_add(&p2, 10000, 30, 10); test_mellum_tokens_add(&p2, 20000, 0, 20);
+    test_mellum_tokens_add(&p2, 30000, 0, 40); test_mellum_tokens_add(&p2, 40000, 0, 20);
+    test_mellum_tokens_add(&p3a, 0, 0, len); test_mellum_tokens_add(&p3a, 10000, 30, 10); test_mellum_tokens_add(&p3a, 20000, 0, 20);
+    test_mellum_tokens_add(&p3a, 30000, 30, 10); test_mellum_tokens_add(&p3a, 40000, 0, 20);
+    test_mellum_tokens_add(&p3, 0, 0, len); test_mellum_tokens_add(&p3, 10000, 30, 10); test_mellum_tokens_add(&p3, 20000, 0, 20);
+    test_mellum_tokens_add(&p3, 30000, 30, 10); test_mellum_tokens_add(&p3, 40000, 0, 20);
+    test_mellum_tokens_add(&p3, 50000, 0, 40); test_mellum_tokens_add(&p3, 60000, 0, 20);
+    ds4_session *s = NULL;
+    TEST_ASSERT(ds4_session_create(&s, engine, 4096) == 0 && s != NULL);
+    if (!s || !reuse || !fresh) return;
+    uint32_t start_r1 = UINT32_MAX, start_r2 = UINT32_MAX;
+    TEST_ASSERT(ds4_session_sync(s, &a, err, sizeof(err)) == 0);                  /* frontier at len */
+    for (int j = 0; j < 40; j++) TEST_ASSERT(ds4_session_eval(s, test_mellum_token(10000 + j), err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_sync(s, &p1, err, sizeof(err)) == 0);                 /* extends: frontier at len + 60 */
+    for (int j = 0; j < 40; j++) TEST_ASSERT(ds4_session_eval(s, test_mellum_token(30000 + j), err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_sync(s, &p2a, err, sizeof(err)) == 0);                /* R1 dropped: diverges at len */
+    TEST_ASSERT(ds4_test_session_sync_start(s, &start_r1));
+    TEST_ASSERT(ds4_session_sync(s, &p2, err, sizeof(err)) == 0);                 /* the newest reply, R2, kept */
+    for (int j = 0; j < 40; j++) TEST_ASSERT(ds4_session_eval(s, test_mellum_token(50000 + j), err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_sync(s, &p3a, err, sizeof(err)) == 0);                /* R2 dropped: diverges at len + 30 */
+    TEST_ASSERT(ds4_test_session_sync_start(s, &start_r2));
+    TEST_ASSERT(ds4_session_sync(s, &p3, err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_copy_logits(s, reuse, 98304) == 98304);
+    ds4_session_free(s);
+    s = NULL;
+    TEST_ASSERT(ds4_session_create(&s, engine, 4096) == 0 && s != NULL);
+    if (!s) return;
+    TEST_ASSERT(ds4_session_sync(s, &a, err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_sync(s, &p2a, err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_sync(s, &p3a, err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_sync(s, &p3, err, sizeof(err)) == 0);
+    TEST_ASSERT(ds4_session_copy_logits(s, fresh, 98304) == 98304);
+    uint64_t differ = 0;
+    for (uint32_t i = 0; i < 98304u; i++) differ += memcmp(&reuse[i], &fresh[i], sizeof(float)) != 0;
+    printf("mellum-two-frontiers: drop R1 resumed at %u (want %d), drop R2 at %u (want %d); %llu of 98304 logit "
+           "words differ from a fresh session's\n",
+           start_r1, len, start_r2, len + 30, (unsigned long long)differ);
+    TEST_ASSERT(start_r1 == (uint32_t)len);
+    TEST_ASSERT(start_r2 == (uint32_t)len + 30);
+    TEST_ASSERT(differ == 0);
+    ds4_session_free(s);
+    free(reuse); free(fresh);
+    ds4_tokens_free(&a); ds4_tokens_free(&p1); ds4_tokens_free(&p2a); ds4_tokens_free(&p2);
+    ds4_tokens_free(&p3a); ds4_tokens_free(&p3);
+}
+
 static void test_mellum_rewind(void) {
     const char *model = getenv("DS4_TEST_MELLUM_MODEL");
     if (!model || !model[0]) {
@@ -1309,6 +1375,7 @@ static void test_mellum_rewind(void) {
     test_mellum_rewind_case(engine, 1100, 3);   /* deeper than the ring allows: back to the sync's end */
     test_mellum_rewind_fresh_case(engine, 31, 3, 32);
     test_mellum_frontier_case(engine, 1100, 40);
+    test_mellum_two_frontiers_case(engine, 1100);
     ds4_engine_close(engine);
 }
 

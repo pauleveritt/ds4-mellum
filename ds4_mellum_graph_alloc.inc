@@ -96,14 +96,16 @@ static bool mellum_graph_alloc(ds4_qwen4_gpu_graph *g, uint32_t ctx_cap, uint32_
         case MELLUM_REQ_TAG: g->mellum_tag[x] = t; break;
         case MELLUM_REQ_SCRATCH: g->mellum_scratch[x] = t; break;
         case MELLUM_REQ_LOGITS: g->logits = t; break;
-        case MELLUM_REQ_FRONTIER_K: g->mellum_frontier_k[x] = t; break;
-        case MELLUM_REQ_FRONTIER_V: g->mellum_frontier_v[x] = t; break;
-        case MELLUM_REQ_FRONTIER_TAG: g->mellum_frontier_tag[x] = t; break;
+        case MELLUM_REQ_FRONTIER_K: g->mellum_frontier_k[x / DS4_MAX_LAYER][x % DS4_MAX_LAYER] = t; break;
+        case MELLUM_REQ_FRONTIER_V: g->mellum_frontier_v[x / DS4_MAX_LAYER][x % DS4_MAX_LAYER] = t; break;
+        case MELLUM_REQ_FRONTIER_TAG: g->mellum_frontier_tag[x / DS4_MAX_LAYER][x % DS4_MAX_LAYER] = t; break;
         case MELLUM_REQ_GROUP_HIDDEN: g->mellum_group_hidden = t; break;
         }
     }
-    g->mellum_frontier_logits = ok ? malloc((size_t)DS4_N_VOCAB * sizeof(float)) : NULL;
-    ok = ok && g->mellum_frontier_logits;
+    for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++) {
+        g->mellum_frontier_logits[f] = ok ? malloc((size_t)DS4_N_VOCAB * sizeof(float)) : NULL;
+        ok = ok && g->mellum_frontier_logits[f];
+    }
     ok = ok && mellum_graph_forget_ring(g);
 #if defined(__APPLE__)
     /* the table's partials are MELLUM_ATTN_MAX_SPLITS wide; the kernels' own count decides what they need */

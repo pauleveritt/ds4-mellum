@@ -182,12 +182,16 @@ static uint32_t mellum_requests(uint32_t ctx, uint32_t cap_tokens, uint32_t grou
     MELLUM_SCRATCH(MELLUM_S_MOE_COUNTS, MELLUM_CLASS_MOE, n_exp * sizeof(int32_t));
 #undef MELLUM_SCRATCH
     MELLUM_ADD(MELLUM_REQ_LOGITS, MELLUM_CLASS_LOGITS, 0, (uint64_t)DS4_N_VOCAB * sizeof(float));
-    /* the rewind frontier (mellum_graph_frontier_copy): a copy of every ring, KV state like the rings */
-    for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
-        if (!ds4_mellum_layer_is_sliding(il)) continue;
-        MELLUM_ADD(MELLUM_REQ_FRONTIER_K, MELLUM_CLASS_KV, il, window * kv_dim * sizeof(uint16_t));
-        MELLUM_ADD(MELLUM_REQ_FRONTIER_V, MELLUM_CLASS_KV, il, window * kv_dim * sizeof(uint16_t));
-        MELLUM_ADD(MELLUM_REQ_FRONTIER_TAG, MELLUM_CLASS_KV, il, window * sizeof(int32_t));
+    /* the rewind frontiers (mellum_graph_frontier_copy): a copy of every ring each, KV state like the rings;
+     * the index is frontier * DS4_MAX_LAYER + layer */
+    for (uint32_t f = 0; f < DS4_MELLUM_FRONTIERS; f++) {
+        for (uint32_t il = 0; il < DS4_N_LAYER; il++) {
+            if (!ds4_mellum_layer_is_sliding(il)) continue;
+            const uint32_t x = f * DS4_MAX_LAYER + il;
+            MELLUM_ADD(MELLUM_REQ_FRONTIER_K, MELLUM_CLASS_KV, x, window * kv_dim * sizeof(uint16_t));
+            MELLUM_ADD(MELLUM_REQ_FRONTIER_V, MELLUM_CLASS_KV, x, window * kv_dim * sizeof(uint16_t));
+            MELLUM_ADD(MELLUM_REQ_FRONTIER_TAG, MELLUM_CLASS_KV, x, window * sizeof(int32_t));
+        }
     }
     if (group_rows > cap_tokens) MELLUM_ADD(MELLUM_REQ_GROUP_HIDDEN, MELLUM_CLASS_PREFILL, 0, (uint64_t)group_rows * E * sizeof(float));
 #undef MELLUM_ADD
