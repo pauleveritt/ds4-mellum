@@ -7329,6 +7329,13 @@ static void config_validate_model(const ds4_model *m) {
             config_validate_mellum_model(m);
             return;
         }
+        /* ds4-engine-demo: ds4-engine's demo host also lists the dense qwen35 27B, which
+         * this tree cannot run; without this it would fall through to DeepSeek's keys. */
+        if (ds4_streq(arch, "qwen35")) {
+            fprintf(stderr, "ds4: this build runs Mellum only (ds4-engine-demo): "
+                            "a qwen35 model needs ds4-engine's mellum-landing-main build\n");
+            exit(1);
+        }
     }
     config_validate_deepseek4_model(m);
 }

@@ -1105,6 +1105,7 @@ int main(void) {
     check_good_set_in_process();
     check_qwen_predicates_unchanged();
     expect_accepted(MF_NONE, "the real key set");
+    expect_refused(MF_ARCH_QWEN35, "this build runs Mellum only", "a dense qwen35 GGUF");
     expect_refused(MF_PATTERN_FLIP, "mellum.attention.sliding_window_pattern", "pattern with one entry flipped");
     expect_refused(MF_PATTERN_LEN27, "mellum.attention.sliding_window_pattern", "pattern of length 27");
     expect_refused(MF_PATTERN_LEN29, "mellum.attention.sliding_window_pattern", "pattern of length 29");

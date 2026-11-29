@@ -55,6 +55,7 @@ typedef enum {
     MF_HEADS_16,          /* attention.head_count 16: a group of 4 still, which the old range check accepted */
     MF_HEADS_KV_8,        /* attention.head_count_kv 8: a group of 4 still */
     MF_EMBD_2336,         /* embedding_length 2336: a multiple of 32, not of 128 */
+    MF_ARCH_QWEN35,       /* general.architecture qwen35: a dense Qwen GGUF, which ds4-engine-demo refuses */
 } mf_mutation;
 
 typedef struct { char *p; size_t n, cap; } mf_buf;
@@ -121,7 +122,7 @@ static void mf_keys(mf_gguf *g, mf_mutation mu) {
     bool pattern[29];
     for (int i = 0; i < 29; i++) pattern[i] = (i % 4) != 3;
     if (mu == MF_PATTERN_FLIP) pattern[3] = true;
-    mf_kv_str(g, "general.architecture", "mellum");
+    mf_kv_str(g, "general.architecture", mu == MF_ARCH_QWEN35 ? "qwen35" : "mellum");
     mf_kv_u32(g, "mellum.block_count", 28);
     mf_kv_u32(g, "mellum.context_length", 131072);
     mf_kv_u32(g, "mellum.embedding_length", mu == MF_EMBD_2336 ? 2336 : 2304);
