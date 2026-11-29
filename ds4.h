@@ -178,6 +178,13 @@ typedef struct {
     ds4_tp_options tp;
 } ds4_engine_options;
 
+
+/* DFlash (dense qwen35 only): mtp_path may name a DFlash2 drafter GGUF
+ * (llama.cpp's dflash architecture); mtp_draft_tokens is then n_max, 7 when
+ * 0, clamped to the drafter's block_size - 1.  The engine checks the drafter
+ * against the target at open and refuses a mismatch naming the field. */
+bool ds4_engine_has_dflash(ds4_engine *e);
+
 typedef struct {
     float *data;
     uint32_t token_count;
@@ -315,6 +322,57 @@ bool ds4_engine_is_mellum(ds4_engine *e);
  * min_p 0, no top_k).  The CLI, agent and server all read it. */
 void ds4_engine_sampling_defaults(ds4_engine *e, float *temperature,
                                   int *top_k, float *top_p, float *min_p);
+
+/* DFlash speculative verify (dense qwen35 on Metal).
+ *
+ * ds4_engine_verify_rows: the rows one verify takes, anchor included (8),
+ * or 0 where verify is unsupported.
+ *
+ * ds4_session_set_verify_mode: DS4_VERIFY_MODE_MMA puts the session in
+ * DFlash mode, where every forward of up to 8 rows (a one-token eval, a
+ * verify, a short sync tail) runs its Q4_K and Q6_K matvecs on the few-row
+ * MMA kernel and its GDN and attention on the per-row paths, so a verify
+ * row is bitwise the one-token eval it stands for.  DS4_VERIFY_MODE_OFF is
+ * the ordinary numerics.  Returns 0, or nonzero when unsupported, unknown or
+ * a verify is open.
+ *
+ * ds4_session_verify evaluates [anchor, draft...] (1 + n_draft rows) at the
+ * session position without advancing it: every row's logits are kept, the
+ * recurrent state is not written, and the session logits stay as they were.
+ * Needs DFlash mode, no drafter.  ds4_session_verify_select(row) copies a
+ * row's logits into the session logits, so sample, argmax, copy_logits and
+ * set_logits act on it.  ds4_session_verify_commit(n_rows), 1 <= n_rows <=
+ * rows, keeps the first n_rows tokens: the state is recomputed through them,
+ * the position advances by n_rows, and the session logits become row
+ * n_rows - 1 as computed.  While a verify is open, eval, sync, payload and
+ * snapshot save or load, rewind, a mode change and another verify are
+ * refused.  All return 0 on success. */
+#define DS4_VERIFY_MODE_OFF 0
+#define DS4_VERIFY_MODE_MMA 1
+typedef struct {
+    uint64_t steps;              /* verifies committed */
+    uint64_t drafted;            /* draft rows of the committed verifies */
+    uint64_t accepted;           /* drafts committed */
+    uint64_t accepted_hist[8];   /* commits by drafts kept, 0..7 */
+    double   draft_ms;
+    double   verify_ms;
+    double   commit_ms;
+} ds4_spec_stats;
+int  ds4_engine_verify_rows(ds4_engine *e);
+int  ds4_session_set_verify_mode(ds4_session *s, int mode);
+int  ds4_session_verify(ds4_session *s, int anchor, const int *draft, int n_draft,
+                        char *err, size_t errlen);
+int  ds4_session_verify_select(ds4_session *s, int row);
+int  ds4_session_verify_commit(ds4_session *s, int n_rows, char *err, size_t errlen);
+void ds4_session_spec_stats(ds4_session *s, ds4_spec_stats *out);
+/* ds4_session_dflash_draft (an engine with a DFlash drafter): injects the
+ * committed features still pending, then drafts after `anchor`, the host's
+ * chosen and not yet evaluated token at the session position, by the
+ * drafter's greedy walk through its selector lattice.  Returns the number of
+ * drafts written, 0..n_max (clamped to the drafter's n_max and to the
+ * context left for a verify), or -1 with err set; refused while a verify is
+ * open.  Its time joins ds4_spec_stats.draft_ms. */
+int  ds4_session_dflash_draft(ds4_session *s, int anchor, int n_max, int *draft, char *err, size_t errlen);
 /* Qwen3.8 reasoning-effort system instruction for a think mode (NULL when none) */
 const char *ds4_qwen4_reasoning_effort_text(ds4_think_mode mode);
 const char *ds4_backend_name(ds4_backend backend);
@@ -676,6 +734,8 @@ int ds4_session_eval_output_head_from_hc(ds4_session *s,
 #define DS4_SESSION_LAYER_PAYLOAD_VERSION UINT32_C(1)
 #define DS4_SESSION_LAYER_PAYLOAD_U32_FIELDS 14u
 
+/* Whether this session's state can be saved and loaded as a payload. */
+bool ds4_session_supports_payload(ds4_session *s);
 uint64_t ds4_session_payload_bytes(ds4_session *s);
 int ds4_session_stage_payload(ds4_session *s, ds4_session_payload_file *out,
                               char *err, size_t errlen);

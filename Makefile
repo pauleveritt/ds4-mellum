@@ -775,7 +775,7 @@ test-qwen4-cuda: tests/test_qwen4_cuda
 	./tests/test_qwen4_cuda
 endif
 
-ds4.o: ds4.c ds4.h ds4_mellum_stream.h ds4_mellum_unicode.inc ds4_ssd.h ds4_distributed.h ds4_gpu.h ds4_gpu_copy.h ds4_gpu_tp.h ds4_deepseek41_gpu.h ds4_deepseek41_dspark.h ds4_linux_memory.h ds4_engram.h
+ds4.o: ds4.c ds4.h ds4_host_stubs.inc ds4_mellum_stream.h ds4_mellum_unicode.inc ds4_ssd.h ds4_distributed.h ds4_gpu.h ds4_gpu_copy.h ds4_gpu_tp.h ds4_deepseek41_gpu.h ds4_deepseek41_dspark.h ds4_linux_memory.h ds4_engram.h
 	$(CC) $(CFLAGS) -c -o $@ ds4.c
 
 ds4_image.o: ds4_image.c ds4_image.h third_party/iris/jpeg.h third_party/iris/png.h
@@ -841,7 +841,7 @@ rax.o: rax.c rax.h rax_malloc.h
 linenoise.o: linenoise.c linenoise.h
 	$(CC) $(CFLAGS) -c -o $@ linenoise.c
 
-ds4_cpu.o: ds4.c ds4.h ds4_mellum_stream.h ds4_mellum_unicode.inc ds4_ssd.h ds4_distributed.h ds4_gpu.h ds4_gpu_tp.h
+ds4_cpu.o: ds4.c ds4.h ds4_host_stubs.inc ds4_mellum_stream.h ds4_mellum_unicode.inc ds4_ssd.h ds4_distributed.h ds4_gpu.h ds4_gpu_tp.h
 	$(CC) $(CFLAGS) -Wno-unused-function -DDS4_NO_GPU -c -o $@ ds4.c
 
 ds4_cli_cpu.o: ds4_cli.c ds4.h ds4_ssd.h ds4_distributed.h ds4_help.h ds4_prompt_prefix.h linenoise.h
@@ -929,6 +929,17 @@ $(MELLUM_KERNEL_TEST): tests/test_mellum_kernels.o ds4_metal.o ds4_image.o
 .PHONY: test-mellum-kernels
 test-mellum-kernels: $(MELLUM_KERNEL_TEST)
 	./$(MELLUM_KERNEL_TEST)
+
+# ds4-engine's demo host: the nine qwen35-only entry points, answered as a Mellum session.
+tests/test_host_stubs: tests/test_host_stubs.c ds4.h $(CORE_OBJS)
+ifeq ($(UNAME_S),Darwin)
+	$(CC) $(filter-out -ffast-math,$(CFLAGS)) -I. -o $@ tests/test_host_stubs.c $(CORE_OBJS) $(METAL_LDLIBS)
+else
+	$(CC) $(filter-out -ffast-math,$(CFLAGS)) -I. -o $@ tests/test_host_stubs.c $(CORE_OBJS) $(LDLIBS)
+endif
+
+test-host-stubs: tests/test_host_stubs
+	./tests/test_host_stubs
 
 # Mellum's trace driver: a real session, so it needs the GGUF.  `make test-mellum-trace` runs its
 # model-gated test (DS4_TEST_MELLUM_MODEL).

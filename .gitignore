@@ -139,3 +139,4 @@ __pycache__/
 
 # Local recovery archive; trial reports remain versioned in demo/.
 /demo/ac-demo-extras/
+/tests/test_host_stubs

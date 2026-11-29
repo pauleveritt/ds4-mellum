@@ -88280,3 +88280,4 @@ bool ds4_test_dspark_prefix_capture(ds4_engine *engine, const ds4_tokens *prompt
 #include "ds4_mellum_test_hooks.inc"
 #endif
 
+#include "ds4_host_stubs.inc"
