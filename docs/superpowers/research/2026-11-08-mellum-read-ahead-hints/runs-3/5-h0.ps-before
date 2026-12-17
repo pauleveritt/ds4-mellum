@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 56.2  0.6 10-21:13:09 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 11.9  0.1 02-17:58:04 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  5.0  1.2 02-17:58:03 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  2.0  0.3 01-16:23:59 /Applications/iTerm.app/Contents/MacOS/iTerm2
+  1.9  1.2 10-21:08:32 /System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari
+  1.2  0.2 08-17:12:05 /System/Library/Frameworks/Contacts.framework/Support/contactsd
+  1.2  0.1 10-21:05:51 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU
+  1.1  1.0 10-21:12:39 /System/Applications/Mail.app/Contents/MacOS/Mail
+  1.0  0.2 08-17:17:39 /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/Support/suggestd
+  1.0  0.0 10-21:13:09 /usr/sbin/bluetoothd
+  0.9  3.9    18:27:11 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+10:36  up 10 days, 21:15, 5 users, load averages: 5.39 3.57 3.24

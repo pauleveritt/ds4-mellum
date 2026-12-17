@@ -482,6 +482,51 @@ static bool mellum_stream_load(void *ctx, uint32_t layer, const int32_t *ids, ui
     return mellum_stream_load_ids(c->m, &c->w->layer[layer], layer, ids, n, &c->g->mellum_stream_loads);
 }
 
+/* SCREEN ONLY: SCREEN_HINT=N hints layer L+1's predicted top N at each stop: layer L's FFN input through L+1's F32
+ * router.  Prints its counts at exit. */
+void ds4_gpu_screen_hint_experts(const ds4_gpu_stream_expert_table *t, const int32_t *ids, uint32_t n, uint64_t counts[3]);
+static uint64_t g_screen_hint_counts[3], g_screen_hint_calls;
+static void mellum_screen_hint_report(void) {
+    fprintf(stderr, "screen_hint stops %llu issued %llu cached %llu busy %llu\n", (unsigned long long)g_screen_hint_calls,
+            (unsigned long long)g_screen_hint_counts[0], (unsigned long long)g_screen_hint_counts[1],
+            (unsigned long long)g_screen_hint_counts[2]);
+}
+static void mellum_screen_hint(mellum_stream_ctx *c, uint32_t layer) {
+    static int top = -1;
+    if (top < 0) {
+        const char *v = getenv("SCREEN_HINT");
+        top = v ? atoi(v) : 0;
+        if (top) atexit(mellum_screen_hint_report);
+    }
+    if (top <= 0 || top > 8 || layer + 1u >= DS4_N_LAYER) return;
+    const uint32_t E = DS4_N_EMBD;
+    float x[DS4_N_EMBD];
+    if (!ds4_gpu_tensor_read(c->g->mellum_scratch[MELLUM_S_FFN_NORM], 0, x, (uint64_t)E * sizeof(float))) return;
+    const ds4_layer_weights *next = &c->w->layer[layer + 1u];
+    const float *router = (const float *)((const uint8_t *)c->m->map + next->ffn_gate_inp->abs_offset);
+    float logit[64];
+    for (uint32_t e = 0; e < 64u; e++) {
+        float a = 0;
+        for (uint32_t i = 0; i < E; i++) a += router[(uint64_t)e * E + i] * x[i];
+        logit[e] = a;
+    }
+    int32_t ids[8];
+    uint64_t used = 0;
+    for (int k = 0; k < top; k++) {
+        int32_t best = -1;
+        for (int32_t e = 0; e < 64; e++) {
+            if (!(used & (1ull << e)) && (best < 0 || logit[e] > logit[best])) best = e;
+        }
+        ids[k] = best;
+        used |= 1ull << best;
+    }
+    uint64_t gate_bytes = 0, down_bytes = 0;
+    if (!streaming_layer_gate_down_expert_bytes(next, &gate_bytes, &down_bytes)) return;
+    const ds4_gpu_stream_expert_table table = graph_stream_expert_table_make(c->m, next, layer + 1u, gate_bytes, down_bytes);
+    ds4_gpu_screen_hint_experts(&table, ids, (uint32_t)top, g_screen_hint_counts);
+    g_screen_hint_calls++;
+}
+
 /* Starts the stop's reads (the load that follows finishes them); see ds4_gpu_mellum_stream_load_begin. */
 static bool mellum_stream_load_begin(void *ctx, uint32_t layer, const int32_t *ids, uint32_t n) {
     mellum_stream_ctx *c = ctx;
@@ -492,6 +537,7 @@ static bool mellum_stream_load_begin(void *ctx, uint32_t layer, const int32_t *i
     uint32_t loaded = 0;
     const bool ok = ds4_gpu_mellum_stream_load_begin(&table, ids, n, &loaded) != 0;
     c->g->mellum_stream_loads += loaded;
+    if (ok) mellum_screen_hint(c, layer);
     return ok;
 }
 

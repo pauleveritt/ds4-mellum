@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+  3.6  1.5       30:29 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  2.6  0.6 10-21:14:18 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+  1.9  0.0 10-21:14:18 /usr/libexec/runningboardd
+  1.8  1.1 02-17:59:12 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  1.8  0.5 01-17:40:47 /Users/pauleveritt/Library/Application Support/Claude/claude-code/2.1.317/91184d3d9ba3/claude.app/Contents/MacOS/claude --outpu
+  1.5  0.2 08-17:18:48 /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/Support/suggestd
+  1.2  0.1 02-19:15:00 /Applications/oMLX.app/Contents/MacOS/oMLX
+  0.9  0.1 02-17:59:13 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  0.8  3.9    18:28:20 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+  0.7  0.1 10-21:14:18 /usr/libexec/logd
+  0.7  0.0 10-21:13:57 /System/Library/CoreServices/talagentd
+10:38  up 10 days, 21:16, 5 users, load averages: 3.65 3.41 3.20

@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+151.2  3.9    18:29:29 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+ 56.0  0.6 10-21:15:27 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 16.6  0.0 10-21:15:27 /usr/libexec/runningboardd
+ 16.3  0.1 02-18:00:22 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  5.2  1.1 02-18:00:21 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  3.0  1.5       31:38 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  1.3  0.1 08-16:07:30 /usr/libexec/duetexpertd
+  0.9  0.1 10-21:15:00 /Applications/DisplayLink Manager.app/Contents/MacOS/DisplayLinkUserAgent
+  0.9  0.1 10-21:14:57 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  0.9  0.5 09-03:05:11 /Applications/JetBrains Toolbox.app/Contents/MacOS/jetbrains-toolbox --wait-for-pid 2671 --update-successful --minimize
+  0.9  0.1 10-21:15:26 /usr/sbin/coreaudiod
+10:39  up 10 days, 21:17, 5 users, load averages: 2.63 3.11 3.10

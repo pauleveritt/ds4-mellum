@@ -1,0 +1,17 @@
+caeb39bbab58080793877e4cfa339c99fefed8a2
+System-wide power settings:
+Currently in use:
+ standby              1
+ Sleep On Power Button 1
+ hibernatefile        /var/vm/sleepimage
+ powernap             1
+ networkoversleep     0
+ disksleep            10
+ sleep                0 (sleep prevented by caffeinate, bluetoothd, pycharm, Claude, sharingd, powerd)
+ hibernatemode        3
+ ttyskeepawake        1
+ displaysleep         20
+ tcpkeepalive         1
+ powermode            0
+ womp                 1
+72e840f6c3296bc913ca01308ff49107ce70b8ab948173810d3b3fc802b8779d  /Users/pauleveritt/projects/pauleveritt/ds4-mellum/.worktrees/read-ahead/tools/mellum_s4_measure

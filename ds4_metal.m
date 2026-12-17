@@ -51631,6 +51631,47 @@ int ds4_gpu_mellum_stream_load(const ds4_gpu_stream_expert_table *t, const int32
     return 1;
 }
 
+/* SCREEN ONLY (read-ahead hints, after antirez's kimi-k3 0426d00): ask the OS to read the predicted experts that are
+ * not in the expert cache.  One forecast outstanding; a newer one is dropped.  counts: issued experts, skipped as
+ * cached, forecasts dropped as busy. */
+void ds4_gpu_screen_hint_experts(const ds4_gpu_stream_expert_table *t, const int32_t *ids, uint32_t n, uint64_t counts[3]) {
+    int32_t cold[64];
+    uint32_t c = 0;
+    const uint64_t gb = t->gate_expert_bytes, db = t->down_expert_bytes;
+    for (uint32_t i = 0; i < n && i < 64u; i++) {
+        const uint64_t e = (uint64_t)ids[i];
+        if (ds4_gpu_stream_expert_cache_entry_matches(&g_stream_expert_cache[t->layer][e], t->model_map, t->model_size,
+                                                      t->gate_offset + e * gb, t->up_offset + e * gb, t->down_offset + e * db,
+                                                      gb, db)) {
+            counts[1]++;
+        } else {
+            cold[c++] = ids[i];
+        }
+    }
+    if (!c) return;
+    static dispatch_semaphore_t idle;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ idle = dispatch_semaphore_create(1); });
+    if (dispatch_semaphore_wait(idle, DISPATCH_TIME_NOW) != 0) { counts[2]++; return; }
+    const int fd = fcntl(g_model_fd, F_DUPFD_CLOEXEC, 0);
+    if (fd < 0) { dispatch_semaphore_signal(idle); return; }
+    counts[0] += c;
+    const uint64_t go = t->gate_offset, uo = t->up_offset, down_base = t->down_offset;
+    int32_t *copy = malloc(c * sizeof(int32_t));
+    memcpy(copy, cold, c * sizeof(int32_t));
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (uint32_t i = 0; i < c; i++) {
+            const uint64_t e = (uint64_t)copy[i];
+            struct radvisory a[3] = { { (off_t)(go + e * gb), (int)gb }, { (off_t)(uo + e * gb), (int)gb },
+                                      { (off_t)(down_base + e * db), (int)db } };
+            for (int k = 0; k < 3; k++) (void)fcntl(fd, F_RDADVISE, &a[k]);
+        }
+        free(copy);
+        close(fd);
+        dispatch_semaphore_signal(idle);
+    });
+}
+
 int ds4_gpu_mellum_stream_load_begin(const ds4_gpu_stream_expert_table *t, const int32_t *ids, uint32_t n,
                                      uint32_t *n_loaded) {
     if (n_loaded) *n_loaded = 0;

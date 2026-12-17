@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 29.7  0.6 10-21:14:52 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 12.0  0.1 02-17:59:47 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  5.9  1.5       31:03 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  5.2  1.1 02-17:59:46 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  2.9  0.1 10-21:14:51 /usr/sbin/coreaudiod
+  1.6  0.5 01-17:41:21 /Users/pauleveritt/Library/Application Support/Claude/claude-code/2.1.317/91184d3d9ba3/claude.app/Contents/MacOS/claude --outpu
+  1.5  1.9 09-13:53:59 /Applications/Discord.app/Contents/Frameworks/Discord Helper (Renderer).app/Contents/MacOS/Discord Helper (Renderer) --type=ren
+  1.1  0.0 10-21:14:52 /usr/sbin/bluetoothd
+  1.1  0.1 10-21:14:22 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  1.1  3.9    18:28:54 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+  1.1  0.4 02-17:59:49 /Applications/Claude.app/Contents/MacOS/Claude
+10:38  up 10 days, 21:16, 5 users, load averages: 2.68 3.19 3.13

@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 81.3  0.4    18:19:32 node /Users/pauleveritt/Library/Caches/JetBrains/PyCharm2026.3/acp-agents/pi-acp/0.0.34/node_modules/.bin/pi-acp
+ 51.0  0.6 10-21:15:07 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 20.3  3.9    18:29:09 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+ 20.3  0.3 01-16:25:57 /Applications/iTerm.app/Contents/MacOS/iTerm2
+ 14.2  0.5    18:19:33 /Users/pauleveritt/.opencode/bin/opencode serve --port 0 --hostname 127.0.0.1
+  9.1  1.1 02-18:00:01 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  7.5  0.1 02-18:00:02 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  5.8  0.4 02-18:00:04 /Applications/Claude.app/Contents/MacOS/Claude
+  5.6  0.0 10-21:15:07 /usr/libexec/corebrightnessd --launchd
+  4.4  0.4 03-02:59:10 /Applications/Slack.app/Contents/MacOS/Slack
+  4.2  0.1 10-21:15:07 /usr/libexec/logd
+10:38  up 10 days, 21:16, 5 users, load averages: 2.46 3.12 3.10

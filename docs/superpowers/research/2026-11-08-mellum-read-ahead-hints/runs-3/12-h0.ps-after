@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 12.5  0.0 10-21:17:26 /usr/libexec/runningboardd
+  7.0  0.6 10-21:17:26 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+  1.5  1.5       33:37 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  1.5  0.1 02-18:02:21 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  1.5  1.1 02-18:02:20 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  0.9  0.1 10-21:10:08 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU
+  0.6  0.2    02:52:29 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.EnhancedSecurity.xpc/Contents/Ma
+  0.6  0.1 10-21:16:56 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  0.5  0.0 10-21:17:26 /usr/sbin/bluetoothd
+  0.5  1.0 10-21:16:56 /System/Applications/Mail.app/Contents/MacOS/Mail
+  0.5  0.1 10-21:17:08 /usr/libexec/sharingd
+10:41  up 10 days, 21:19, 5 users, load averages: 2.26 2.92 3.03

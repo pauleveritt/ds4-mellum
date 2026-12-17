@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 38.5  0.6 10-21:12:14 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+  9.7  0.0 10-21:12:14 /usr/libexec/runningboardd
+  8.1  1.1       01:10 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  7.3  0.1 02-17:57:09 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  2.7  1.2 10-21:07:37 /System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari
+  2.6  1.2 02-17:57:08 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  1.1  3.9    18:26:16 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+  1.0  0.3 10-21:07:36 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.Web
+  0.7  0.3 10-21:07:36 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU
+  0.7  0.1 10-21:11:44 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  0.5  0.0 08-04:05:21 /System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIServic
+10:36  up 10 days, 21:14, 5 users, load averages: 3.32 3.08 3.06

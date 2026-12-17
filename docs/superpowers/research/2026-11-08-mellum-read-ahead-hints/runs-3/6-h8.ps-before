@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 27.0  0.6 10-21:13:44 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+  8.0  0.0 10-21:13:44 /usr/libexec/runningboardd
+  5.7  3.9    18:27:46 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+  3.0  0.1 10-21:13:43 /usr/sbin/coreaudiod
+  2.2  1.1 02-17:58:38 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  1.5  1.9 09-13:52:51 /Applications/Discord.app/Contents/Frameworks/Discord Helper (Renderer).app/Contents/MacOS/Discord Helper (Renderer) --type=ren
+  1.0  0.1 02-17:58:39 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  0.5  1.2       02:40 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  0.4  0.0 10-21:13:42 /System/Library/DriverExtensions/AppleCentauriAlpha.dext/AppleCentauriAlpha com.apple.driver.AppleCentauriAlpha 0x10000189e com
+  0.4  0.0 08-04:06:51 /System/Library/Frameworks/QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIServic
+  0.3  0.0 03-19:44:48 /Library/SystemExtensions/8C8ABB03-CBF5-426E-8439-491342AF0710/io.kandji.KandjiAgent.ESF-Extension.systemextension/Contents/Mac
+10:37  up 10 days, 21:15, 5 users, load averages: 3.75 3.36 3.18

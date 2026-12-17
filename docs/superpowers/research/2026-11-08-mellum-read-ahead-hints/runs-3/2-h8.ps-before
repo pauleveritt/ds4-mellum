@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+102.9  1.1       00:22 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+ 50.9  1.2 10-21:06:49 /System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari
+ 32.8  0.6 10-21:11:26 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 21.9  0.3 10-21:06:48 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU
+ 20.8  0.8 10-21:11:08 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd
+  9.9  0.0 10-21:11:26 /usr/libexec/runningboardd
+  9.3  0.1 02-17:56:21 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  8.9  0.3 10-21:06:48 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.Web
+  8.5  0.0 08-15:25:57 /usr/libexec/trustd --agent
+  5.5  0.2       02:46 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  4.4  0.2 03-15:50:57 /usr/libexec/spotlightknowledged.updater -u
+10:35  up 10 days, 21:13, 5 users, load averages: 3.93 3.13 3.08

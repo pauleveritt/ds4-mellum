@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 43.1  0.6 10-21:10:15 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 15.2  0.0 10-21:10:15 /usr/libexec/runningboardd
+ 14.8  0.1 02-17:55:10 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+ 12.3  0.4    01:47:40 /Users/pauleveritt/Library/Application Support/Claude/claude-code/2.1.317/91184d3d9ba3/claude.app/Contents/MacOS/claude --outpu
+ 11.3  1.2 02-17:55:09 /Applications/Claude.app/Contents/Frameworks/Claude Helper (Renderer).app/Contents/MacOS/Claude Helper (Renderer) --type=render
+  6.0  0.0       00:00 caffeinate -i /bin/bash /Users/pauleveritt/projects/pauleveritt/ds4-mellum/.worktrees/read-ahead/docs/superpowers/research/2026
+  2.7  0.4 02-17:55:12 /Applications/Claude.app/Contents/MacOS/Claude
+  2.5  3.9    18:24:17 /Users/pauleveritt/Applications/PyCharm.app/Contents/MacOS/pycharm
+  1.5  0.0 10-21:10:15 /usr/sbin/bluetoothd
+  1.3  0.2    18:14:40 node /Users/pauleveritt/Library/Caches/JetBrains/PyCharm2026.3/acp-agents/claude-acp/0.101.0/node_modules/.bin/claude-agent-acp
+  1.2  0.3 01-16:21:05 /Applications/iTerm.app/Contents/MacOS/iTerm2
+10:34  up 10 days, 21:12, 5 users, load averages: 2.11 2.74 2.95

@@ -1,0 +1,13 @@
+ %CPU %MEM     ELAPSED COMMAND
+ 37.9  0.6 10-21:11:06 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon
+ 13.6  1.2 10-21:06:29 /System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari
+ 10.0  0.5       00:02 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  8.1  1.5       27:17 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.Web
+  4.6  0.3 10-21:06:28 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.Web
+  3.6  0.4 02-17:56:03 /Applications/Claude.app/Contents/MacOS/Claude
+  3.3  0.1 02-17:56:01 /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper --type=gpu-process --user-data-dir=
+  3.3  0.5 10-20:31:00 /System/Applications/Messages.app/Contents/MacOS/Messages
+  3.0  0.3 01-16:21:56 /Applications/iTerm.app/Contents/MacOS/iTerm2
+  2.5  0.0 10-21:11:06 /usr/sbin/cfprefsd daemon
+  2.4  0.2 10-21:11:06 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow console
+10:34  up 10 days, 21:12, 5 users, load averages: 3.03 2.93 3.01
